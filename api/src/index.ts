@@ -58,9 +58,15 @@ app.get('/api/status', wrap(async (req, res) => {
   });
 }));
 
+async function blockedIds(): Promise<number[]> {
+  return tracks.distinct('_id', { blocked: true });
+}
+
 app.get('/api/songs', limiter(1, 30), wrap(async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
-  res.json(q ? await deezer.search(q) : await deezer.chart());
+  const list = q ? await deezer.search(q) : await deezer.chart();
+  const blocked = new Set(await blockedIds());
+  res.json(list.filter((t) => !blocked.has(t._id)));
 }));
 
 app.post('/api/votes', limiter(10, 20), wrap(async (req, res) => {
@@ -86,7 +92,8 @@ app.post('/api/votes', limiter(10, 20), wrap(async (req, res) => {
   for (const trackId of ids) {
     const t = (await tracks.findOne({ _id: trackId })) ?? (await deezer.track(trackId));
     if (!t) return res.status(400).json({ error: 'unknown_track' });
-    found.push(t);
+    if (t.blocked) return res.status(400).json({ error: 'blocked_track' });
+    found.push({ _id: t._id, title: t.title, artist: t.artist, cover: t.cover });
   }
 
   // Claim the round atomically: the upsert fails on duplicate _id while the cooldown runs
@@ -145,14 +152,25 @@ app.post('/api/admin/logout', (_req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/admin/votes', wrap(async (req, res) => {
+// Everything under /api/admin below login/logout needs the admin cookie
+app.use('/api/admin', (req, res, next) => {
   if (!isAdmin(req)) return res.status(401).json({ error: 'unauthorized' });
+  next();
+});
+
+function trackParam(req: Request): number | null {
+  const id = Number(req.params.id);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+app.get('/api/admin/votes', wrap(async (_req, res) => {
   const rows = await votes
     .aggregate([
       { $group: { _id: '$trackId', count: { $sum: 1 }, firstVotedAt: { $min: '$createdAt' } } },
       { $sort: { firstVotedAt: 1, _id: 1 } },
       { $lookup: { from: 'tracks', localField: '_id', foreignField: '_id', as: 'track' } },
       { $unwind: '$track' },
+      { $match: { 'track.blocked': { $ne: true } } },
       {
         $project: {
           _id: 0,
@@ -167,6 +185,40 @@ app.get('/api/admin/votes', wrap(async (req, res) => {
     ])
     .toArray();
   res.json(rows);
+}));
+
+// Remove: delete all votes for a song. People may vote for it again.
+app.delete('/api/admin/songs/:id', wrap(async (req, res) => {
+  const id = trackParam(req);
+  if (!id) return res.status(400).json({ error: 'invalid_track' });
+  const { deletedCount } = await votes.deleteMany({ trackId: id });
+  res.json({ deleted: deletedCount });
+}));
+
+// Block: delete its votes, hide it from the song list and refuse new votes
+app.put('/api/admin/blocked/:id', wrap(async (req, res) => {
+  const id = trackParam(req);
+  if (!id) return res.status(400).json({ error: 'invalid_track' });
+  if (!(await tracks.findOne({ _id: id }))) {
+    const t = await deezer.track(id);
+    if (!t) return res.status(404).json({ error: 'unknown_track' });
+    await tracks.insertOne(t);
+  }
+  await tracks.updateOne({ _id: id }, { $set: { blocked: true } });
+  const { deletedCount } = await votes.deleteMany({ trackId: id });
+  res.json({ deleted: deletedCount });
+}));
+
+app.delete('/api/admin/blocked/:id', wrap(async (req, res) => {
+  const id = trackParam(req);
+  if (!id) return res.status(400).json({ error: 'invalid_track' });
+  await tracks.updateOne({ _id: id }, { $unset: { blocked: '' } });
+  res.json({ ok: true });
+}));
+
+app.get('/api/admin/blocked', wrap(async (_req, res) => {
+  const rows = await tracks.find({ blocked: true }).sort({ title: 1 }).toArray();
+  res.json(rows.map((t) => ({ id: t._id, title: t.title, artist: t.artist, cover: t.cover })));
 }));
 
 app.use('/api', (_req, res) => {

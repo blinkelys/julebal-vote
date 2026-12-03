@@ -31,6 +31,7 @@ const messages: Record<string, string> = {
   cooldown: 'Du må vente før du kan stemme igjen.',
   already_voted: 'Du har allerede stemt på en av disse sangene.',
   unknown_track: 'Fant ikke en av sangene. Prøv en annen.',
+  blocked_track: 'En av sangene er ikke tillatt. Velg en annen.',
   invalid_tracks: 'Ugyldig valg av sanger.',
 };
 
