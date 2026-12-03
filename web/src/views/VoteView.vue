@@ -82,7 +82,6 @@ onUnmounted(() => {
 
 <template>
   <header class="mb-8 pt-10 text-center">
-    <p class="text-sm font-bold uppercase tracking-[0.3em] text-gold-300">God jul</p>
     <h1 class="glow font-festive text-6xl font-bold text-gold-400 sm:text-7xl">Julebal</h1>
     <p class="mx-auto mt-3 max-w-md text-white/80">
       Stem på sangene du vil danse til! Du kan stemme én gang i minuttet, og gjerne på samme sang flere ganger.
@@ -121,7 +120,7 @@ onUnmounted(() => {
   />
 
   <h2 class="mb-3 text-sm font-bold uppercase tracking-widest text-gold-300">
-    {{ query.trim() ? 'Søkeresultater' : '🔥 Populært nå' }}
+    {{ query.trim() ? 'Søkeresultater' : 'Populært nå' }}
   </h2>
 
   <p v-if="loading" class="py-10 text-center text-white/60">Laster sanger …</p>
