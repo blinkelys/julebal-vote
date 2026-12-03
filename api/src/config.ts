@@ -12,7 +12,7 @@ export const config = {
   secret: required('APP_SECRET'),
   trustProxy: Number(process.env.TRUST_PROXY ?? 1),
   production: process.env.NODE_ENV === 'production',
-  // Votes per round and minutes between rounds
-  votesPerRound: 3,
-  cooldownMinutes: 10,
+  // One vote per minute; the same song may get many votes
+  votesPerRound: 1,
+  cooldownMinutes: 1,
 };

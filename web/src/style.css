@@ -1,1 +1,45 @@
 @import "tailwindcss";
+@import "@fontsource/nunito/400.css";
+@import "@fontsource/nunito/700.css";
+@import "@fontsource/mountains-of-christmas/700.css";
+
+@theme {
+  --font-sans: "Nunito", ui-sans-serif, system-ui, sans-serif;
+  --font-festive: "Mountains of Christmas", cursive;
+  --color-pine-950: #04140d;
+  --color-pine-900: #0a2618;
+  --color-pine-800: #12402a;
+  --color-gold-300: #f8dc8b;
+  --color-gold-400: #f2c94c;
+  --color-berry-500: #d7263d;
+  --color-berry-600: #b51d31;
+}
+
+body {
+  background: var(--color-pine-950);
+}
+
+.glow {
+  text-shadow: 0 0 18px rgb(242 201 76 / 0.55), 0 2px 0 rgb(0 0 0 / 0.4);
+}
+
+.card {
+  @apply rounded-2xl border border-white/10 bg-white/5 backdrop-blur-md;
+}
+
+@keyframes fall {
+  from { transform: translate3d(0, -10vh, 0); }
+  to { transform: translate3d(var(--drift), 110vh, 0); }
+}
+
+.flake {
+  position: absolute;
+  top: 0;
+  border-radius: 9999px;
+  background: white;
+  animation: fall linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flake { display: none; }
+}
