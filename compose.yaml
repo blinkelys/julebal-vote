@@ -1,0 +1,81 @@
+# Browsers -> Cloudflare -> Tunnel -> cloudflared -> web (nginx) -> api -> mongodb
+# Nothing is published on the host.
+name: julebal-vote
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: '10m', max-file: '3' }
+
+services:
+  mongodb:
+    image: mongo:8.0
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: julebal
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASS:?set DB_PASS}
+    volumes: [mongodb-data:/data/db]
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [internal]
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    logging: *logging
+    cap_drop: [all]
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    environment:
+      PORT: 3000
+      TRUST_PROXY: 1
+      MONGO_URL: mongodb://julebal:${DB_PASS}@mongodb:27017/julebal?authSource=admin
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?set ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
+      APP_SECRET: ${APP_SECRET:?set APP_SECRET}
+    depends_on:
+      mongodb: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks: [internal]
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    logging: *logging
+    cap_drop: [all]
+    security_opt: ['no-new-privileges:true']
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [internal]
+
+  cloudflared:
+    image: cloudflare/cloudflared@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+    restart: unless-stopped
+    logging: *logging
+    cap_drop: [all]
+    security_opt: ['no-new-privileges:true']
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on: [web]
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  mongodb-data:
