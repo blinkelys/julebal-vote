@@ -10,7 +10,6 @@ export interface Song {
 export interface Status {
   votesPerRound: number;
   nextVoteAt: string | null;
-  votedTrackIds: number[];
 }
 
 export interface AdminRow {
@@ -65,6 +64,7 @@ export const adminLogin = (email: string, password: string) => http.post('/admin
 export const adminLogout = () => http.post('/admin/logout');
 export const adminVotes = () => http.get<AdminRow[]>('/admin/votes').then((r) => r.data);
 export const adminBlocked = () => http.get<Omit<AdminRow, 'count' | 'firstVotedAt'>[]>('/admin/blocked').then((r) => r.data);
+export const adminClear = () => http.delete('/admin/votes');
 export const adminRemove = (id: number) => http.delete(`/admin/songs/${id}`);
 export const adminBlock = (id: number) => http.put(`/admin/blocked/${id}`);
 export const adminUnblock = (id: number) => http.delete(`/admin/blocked/${id}`);

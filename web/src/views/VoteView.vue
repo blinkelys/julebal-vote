@@ -4,10 +4,9 @@ import { errorCode, getSongs, getStatus, vote, type Song, type Status } from '..
 
 const status = ref<Status | null>(null);
 const songs = ref<Song[]>([]);
-const selected = ref<Song[]>([]);
 const query = ref('');
 const loading = ref(false);
-const sending = ref(false);
+const sendingId = ref<number | null>(null);
 const message = ref('');
 const error = ref('');
 const now = ref(Date.now());
@@ -15,37 +14,19 @@ const now = ref(Date.now());
 let timer: number | undefined;
 let searchTimer: number | undefined;
 
-const voted = computed(() => new Set(status.value?.votedTrackIds ?? []));
-const maxVotes = computed(() => status.value?.votesPerRound ?? 3);
 const waitMs = computed(() => {
   const next = status.value?.nextVoteAt;
   return next ? Math.max(0, new Date(next).getTime() - now.value) : 0;
 });
 const canVote = computed(() => !!status.value && waitMs.value === 0);
-const countdown = computed(() => {
-  const s = Math.ceil(waitMs.value / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-});
+const seconds = computed(() => Math.ceil(waitMs.value / 1000));
+const countdown = computed(() => `${Math.floor(seconds.value / 60)}:${String(seconds.value % 60).padStart(2, '0')}`);
 
 const messages: Record<string, string> = {
-  cooldown: 'Du må vente før du kan stemme igjen.',
-  already_voted: 'Du har allerede stemt på en av disse sangene.',
-  unknown_track: 'Fant ikke en av sangene. Prøv en annen.',
-  blocked_track: 'En av sangene er ikke tillatt. Velg en annen.',
-  invalid_tracks: 'Ugyldig valg av sanger.',
+  cooldown: 'Du må vente litt før du kan stemme igjen.',
+  unknown_track: 'Fant ikke sangen. Prøv en annen.',
+  blocked_track: 'Denne sangen er ikke tillatt. Velg en annen.',
 };
-
-function isSelected(song: Song) {
-  return selected.value.some((s) => s._id === song._id);
-}
-
-function toggle(song: Song) {
-  if (isSelected(song)) {
-    selected.value = selected.value.filter((s) => s._id !== song._id);
-  } else if (selected.value.length < maxVotes.value) {
-    selected.value.push(song);
-  }
-}
 
 async function loadStatus() {
   try {
@@ -66,19 +47,18 @@ async function loadSongs() {
   }
 }
 
-async function submit() {
-  if (!selected.value.length || sending.value) return;
-  sending.value = true;
+async function castVote(song: Song) {
+  if (!canVote.value || sendingId.value) return;
+  sendingId.value = song._id;
   error.value = '';
   message.value = '';
   try {
-    await vote(selected.value.map((s) => s._id));
-    message.value = 'Takk! Stemmene dine er registrert. 🎄';
-    selected.value = [];
+    await vote([song._id]);
+    message.value = `Takk! Du stemte på «${song.title}» 🎄`;
   } catch (err) {
     error.value = messages[errorCode(err) ?? ''] ?? 'Noe gikk galt. Prøv igjen.';
   } finally {
-    sending.value = false;
+    sendingId.value = null;
     await loadStatus();
   }
 }
@@ -86,10 +66,6 @@ async function submit() {
 watch(query, () => {
   clearTimeout(searchTimer);
   searchTimer = window.setTimeout(loadSongs, 400);
-});
-
-watch(canVote, (ok, was) => {
-  if (ok && was === false) message.value = '';
 });
 
 onMounted(() => {
@@ -105,70 +81,69 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <header class="mb-6 text-center">
-    <h1 class="text-3xl font-bold">🎄 Julebal</h1>
-    <p class="mt-1 text-slate-400">
-      Stem på sangene du vil høre! Du får {{ maxVotes }} stemmer hvert 10. minutt, og kan bare stemme på samme
-      sang én gang.
+  <header class="mb-8 pt-10 text-center">
+    <p class="text-sm font-bold uppercase tracking-[0.3em] text-gold-300">God jul</p>
+    <h1 class="glow font-festive text-6xl font-bold text-gold-400 sm:text-7xl">Julebal</h1>
+    <p class="mx-auto mt-3 max-w-md text-white/80">
+      Stem på sangene du vil danse til! Du kan stemme én gang i minuttet, og gjerne på samme sang flere ganger.
     </p>
   </header>
 
-  <div v-if="message" class="mb-4 rounded-lg bg-emerald-900/60 p-3 text-center text-emerald-100">{{ message }}</div>
-  <div v-if="error" class="mb-4 rounded-lg bg-red-900/60 p-3 text-center text-red-100">{{ error }}</div>
+  <div class="sticky top-3 z-20 mb-6 space-y-3">
+    <div class="card flex items-center gap-3 px-4 py-3">
+      <span class="text-2xl">{{ canVote ? '🎁' : '⏳' }}</span>
+      <p v-if="!status" class="text-white/70">Laster …</p>
+      <p v-else-if="canVote" class="font-bold text-gold-300">Du kan stemme nå! Trykk på en sang.</p>
+      <p v-else class="flex-1">
+        Neste stemme om <span class="font-bold tabular-nums text-gold-300">{{ countdown }}</span>
+      </p>
+      <span
+        v-if="status && !canVote"
+        class="h-1.5 w-20 overflow-hidden rounded-full bg-white/10"
+        role="progressbar"
+        :aria-valuenow="60 - seconds"
+        aria-valuemax="60"
+      >
+        <span class="block h-full bg-gold-400 transition-all" :style="{ width: `${((60 - seconds) / 60) * 100}%` }" />
+      </span>
+    </div>
 
-  <div v-if="status && !canVote" class="mb-6 rounded-lg bg-slate-800 p-4 text-center">
-    <p class="text-slate-300">Neste stemmerunde om</p>
-    <p class="text-4xl font-bold tabular-nums">{{ countdown }}</p>
+    <p v-if="message" class="card border-emerald-400/30 bg-emerald-900/50 px-4 py-3 text-center">{{ message }}</p>
+    <p v-if="error" class="card border-berry-500/40 bg-berry-600/40 px-4 py-3 text-center">{{ error }}</p>
   </div>
 
   <input
     v-model="query"
     type="search"
-    placeholder="Søk etter sang eller artist"
+    placeholder="🔍 Søk etter sang eller artist"
     maxlength="80"
-    class="mb-4 w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 outline-none focus:border-red-500"
+    class="card mb-5 w-full px-5 py-3.5 text-white outline-none placeholder:text-white/50 focus:border-gold-400"
   />
 
-  <h2 class="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
-    {{ query.trim() ? 'Søkeresultater' : 'Populært nå' }}
+  <h2 class="mb-3 text-sm font-bold uppercase tracking-widest text-gold-300">
+    {{ query.trim() ? 'Søkeresultater' : '🔥 Populært nå' }}
   </h2>
 
-  <p v-if="loading" class="py-8 text-center text-slate-400">Laster …</p>
-  <p v-else-if="!songs.length" class="py-8 text-center text-slate-400">Ingen sanger funnet.</p>
+  <p v-if="loading" class="py-10 text-center text-white/60">Laster sanger …</p>
+  <p v-else-if="!songs.length" class="py-10 text-center text-white/60">Ingen sanger funnet.</p>
 
-  <ul v-else class="space-y-2 pb-32">
-    <li v-for="song in songs" :key="song._id">
+  <ul v-else class="space-y-2 pb-10">
+    <li v-for="song in songs" :key="song._id" class="card flex items-center gap-3 p-2 pr-3">
+      <img :src="song.cover" alt="" class="size-14 shrink-0 rounded-xl shadow-lg" loading="lazy" />
+      <span class="min-w-0 flex-1">
+        <span class="block truncate font-bold">{{ song.title }}</span>
+        <span class="block truncate text-sm text-white/60">{{ song.artist }}</span>
+      </span>
       <button
         type="button"
-        :disabled="!canVote || voted.has(song._id) || (!isSelected(song) && selected.length >= maxVotes)"
-        class="flex w-full items-center gap-3 rounded-lg border p-2 text-left transition disabled:opacity-40"
-        :class="isSelected(song) ? 'border-red-500 bg-red-950/60' : 'border-slate-800 bg-slate-900 hover:border-slate-600'"
-        @click="toggle(song)"
+        :disabled="!canVote || sendingId !== null"
+        class="shrink-0 rounded-full bg-berry-500 px-4 py-2 text-sm font-bold shadow-lg shadow-berry-600/30 transition hover:bg-berry-600 active:scale-95 disabled:bg-white/10 disabled:text-white/40 disabled:shadow-none"
+        @click="castVote(song)"
       >
-        <img :src="song.cover" alt="" class="size-12 shrink-0 rounded" loading="lazy" />
-        <span class="min-w-0 flex-1">
-          <span class="block truncate font-medium">{{ song.title }}</span>
-          <span class="block truncate text-sm text-slate-400">{{ song.artist }}</span>
-        </span>
-        <span class="shrink-0 text-sm">
-          <template v-if="voted.has(song._id)">Stemt ✓</template>
-          <template v-else-if="isSelected(song)">Valgt ✓</template>
-        </span>
+        {{ sendingId === song._id ? '…' : 'Stem' }}
       </button>
     </li>
   </ul>
 
-  <div v-if="canVote" class="fixed inset-x-0 bottom-0 border-t border-slate-800 bg-slate-950/95 p-4 backdrop-blur">
-    <div class="mx-auto flex max-w-2xl items-center gap-4">
-      <p class="flex-1 text-sm text-slate-300">Valgt {{ selected.length }} av {{ maxVotes }}</p>
-      <button
-        type="button"
-        :disabled="!selected.length || sending"
-        class="rounded-lg bg-red-600 px-5 py-3 font-semibold hover:bg-red-500 disabled:opacity-40"
-        @click="submit"
-      >
-        {{ sending ? 'Sender …' : 'Send stemmer' }}
-      </button>
-    </div>
-  </div>
+  <p class="pb-4 text-center text-xs text-white/40">Sanger fra Deezer · Bilde: Wikimedia Commons (CC0)</p>
 </template>

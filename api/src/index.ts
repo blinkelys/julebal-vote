@@ -50,12 +50,7 @@ app.post('/api/voter', limiter(60, 30), (_req, res) => {
 app.get('/api/status', wrap(async (req, res) => {
   const id = voterId(req);
   if (!id) return res.status(401).json({ error: 'invalid_voter' });
-  const mine = await votes.find({ voterId: id }, { projection: { trackId: 1 } }).toArray();
-  res.json({
-    votesPerRound: config.votesPerRound,
-    nextVoteAt: await nextVoteAt(id),
-    votedTrackIds: mine.map((v) => v.trackId),
-  });
+  res.json({ votesPerRound: config.votesPerRound, nextVoteAt: await nextVoteAt(id) });
 }));
 
 async function blockedIds(): Promise<number[]> {
@@ -83,9 +78,6 @@ app.post('/api/votes', limiter(10, 20), wrap(async (req, res) => {
   }
 
   if (await nextVoteAt(id)) return res.status(429).json({ error: 'cooldown' });
-  if (await votes.findOne({ voterId: id, trackId: { $in: ids } })) {
-    return res.status(409).json({ error: 'already_voted' });
-  }
 
   // Verify every track against Deezer so nobody can invent songs
   const found: Track[] = [];
@@ -114,14 +106,7 @@ app.post('/api/votes', limiter(10, 20), wrap(async (req, res) => {
   await tracks.bulkWrite(
     found.map((t) => ({ updateOne: { filter: { _id: t._id }, update: { $set: t }, upsert: true } })),
   );
-  try {
-    await votes.insertMany(
-      ids.map((trackId) => ({ voterId: id, trackId, ip: req.ip ?? '', createdAt: now })),
-      { ordered: false },
-    );
-  } catch (err) {
-    if (!(err instanceof MongoServerError && err.code === 11000)) throw err;
-  }
+  await votes.insertMany(ids.map((trackId) => ({ voterId: id, trackId, ip: req.ip ?? '', createdAt: now })));
   res.status(201).json({ nextVoteAt: new Date(now.getTime() + cooldownMs) });
 }));
 
@@ -185,6 +170,13 @@ app.get('/api/admin/votes', wrap(async (_req, res) => {
     ])
     .toArray();
   res.json(rows);
+}));
+
+// Clear all: delete every vote and reset all cooldowns. Blocked songs stay blocked.
+app.delete('/api/admin/votes', wrap(async (_req, res) => {
+  const { deletedCount } = await votes.deleteMany({});
+  await voters.deleteMany({});
+  res.json({ deleted: deletedCount });
 }));
 
 // Remove: delete all votes for a song. People may vote for it again.

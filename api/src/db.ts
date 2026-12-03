@@ -33,8 +33,9 @@ export async function connect(): Promise<void> {
   tracks = db.collection<Track>('tracks');
   votes = db.collection<Vote>('votes');
   voters = db.collection<Voter>('voters');
-  // One vote per song per voter, ever
-  await votes.createIndex({ voterId: 1, trackId: 1 }, { unique: true });
+  // Voters may vote for the same song again: drop the old unique index
+  await votes.dropIndex('voterId_1_trackId_1').catch(() => {});
+  await votes.createIndex({ voterId: 1 });
   await votes.createIndex({ ip: 1, createdAt: -1 });
   await votes.createIndex({ trackId: 1, createdAt: 1 });
   await tracks.createIndex({ blocked: 1 });
