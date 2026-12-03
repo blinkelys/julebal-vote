@@ -6,6 +6,7 @@ export interface Track {
   title: string;
   artist: string;
   cover: string;
+  blocked?: boolean;
 }
 
 export interface Vote {
@@ -36,6 +37,7 @@ export async function connect(): Promise<void> {
   await votes.createIndex({ voterId: 1, trackId: 1 }, { unique: true });
   await votes.createIndex({ ip: 1, createdAt: -1 });
   await votes.createIndex({ trackId: 1, createdAt: 1 });
+  await tracks.createIndex({ blocked: 1 });
 }
 
 export async function ping(): Promise<void> {

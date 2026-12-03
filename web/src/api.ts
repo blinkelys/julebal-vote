@@ -64,6 +64,10 @@ export const getSongs = (q: string) => http.get<Song[]>('/songs', { params: q ? 
 export const adminLogin = (email: string, password: string) => http.post('/admin/login', { email, password });
 export const adminLogout = () => http.post('/admin/logout');
 export const adminVotes = () => http.get<AdminRow[]>('/admin/votes').then((r) => r.data);
+export const adminBlocked = () => http.get<Omit<AdminRow, 'count' | 'firstVotedAt'>[]>('/admin/blocked').then((r) => r.data);
+export const adminRemove = (id: number) => http.delete(`/admin/songs/${id}`);
+export const adminBlock = (id: number) => http.put(`/admin/blocked/${id}`);
+export const adminUnblock = (id: number) => http.delete(`/admin/blocked/${id}`);
 
 export function errorCode(err: unknown): string | undefined {
   return axios.isAxiosError(err) ? err.response?.data?.error : undefined;

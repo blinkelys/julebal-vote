@@ -1,10 +1,21 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
-import { adminLogin, adminLogout, adminVotes, errorCode, type AdminRow } from '../api';
+import {
+  adminBlock,
+  adminBlocked,
+  adminLogin,
+  adminLogout,
+  adminRemove,
+  adminUnblock,
+  adminVotes,
+  errorCode,
+  type AdminRow,
+} from '../api';
 
 const loggedIn = ref(false);
 const checking = ref(true);
 const rows = ref<AdminRow[]>([]);
+const blocked = ref<Awaited<ReturnType<typeof adminBlocked>>>([]);
 const email = ref('');
 const password = ref('');
 const error = ref('');
@@ -16,7 +27,7 @@ const time = (iso: string) =>
 
 async function load() {
   try {
-    rows.value = await adminVotes();
+    [rows.value, blocked.value] = await Promise.all([adminVotes(), adminBlocked()]);
     loggedIn.value = true;
   } catch (err) {
     if (errorCode(err) === 'unauthorized') loggedIn.value = false;
@@ -38,6 +49,23 @@ async function login() {
     busy.value = false;
   }
 }
+
+async function act(fn: () => Promise<unknown>, question: string) {
+  if (!confirm(question)) return;
+  try {
+    await fn();
+  } catch {
+    alert('Noe gikk galt. Prøv igjen.');
+  }
+  await load();
+}
+
+const remove = (row: AdminRow) =>
+  act(() => adminRemove(row.id), `Fjerne alle stemmer på «${row.title}»? Folk kan stemme på den igjen.`);
+const block = (row: AdminRow) =>
+  act(() => adminBlock(row.id), `Blokkere «${row.title}»? Stemmene slettes og ingen kan stemme på den.`);
+const unblock = (row: { id: number; title: string }) =>
+  act(() => adminUnblock(row.id), `Oppheve blokkering av «${row.title}»?`);
 
 async function logout() {
   await adminLogout();
@@ -99,7 +127,29 @@ onUnmounted(() => clearInterval(timer));
         <span v-if="row.count > 1" class="shrink-0 rounded-full bg-red-600 px-3 py-1 text-sm font-bold">
           {{ row.count }} stemmer
         </span>
+        <button class="shrink-0 rounded bg-slate-800 px-2 py-1 text-xs hover:bg-slate-700" @click="remove(row)">
+          Fjern
+        </button>
+        <button class="shrink-0 rounded bg-red-900 px-2 py-1 text-xs hover:bg-red-800" @click="block(row)">
+          Blokker
+        </button>
       </li>
     </ol>
+
+    <template v-if="blocked.length">
+      <h2 class="mt-8 mb-2 text-lg font-bold">Blokkerte sanger</h2>
+      <ul class="space-y-2">
+        <li v-for="row in blocked" :key="row.id" class="flex items-center gap-3 rounded-lg bg-slate-900 p-2 opacity-70">
+          <img :src="row.cover" alt="" class="size-10 shrink-0 rounded" loading="lazy" />
+          <span class="min-w-0 flex-1">
+            <span class="block truncate font-medium">{{ row.title }}</span>
+            <span class="block truncate text-sm text-slate-400">{{ row.artist }}</span>
+          </span>
+          <button class="shrink-0 rounded bg-slate-800 px-2 py-1 text-xs hover:bg-slate-700" @click="unblock(row)">
+            Opphev
+          </button>
+        </li>
+      </ul>
+    </template>
   </section>
 </template>
